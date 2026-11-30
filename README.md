@@ -11,7 +11,7 @@ los nodos.
 | [mon_vivo.sh](./mon_vivo.sh) | Jumpbox | Tablero en vivo: lanza la captura y redibuja una tabla cada N segundos con el estado de los 11 nodos. Es el punto de entrada mas comodo. |
 | [mon_inde.sh](./mon_inde.sh) | Jumpbox | Define los 11 hosts de INDE y llama a `mon_remoto.sh`. |
 | [mon_remoto.sh](./mon_remoto.sh) | Jumpbox | Conecta por SSH a uno o varios ATS, ejecuta `ats_monitor.sh` remotamente (sin copiarlo al disco del nodo) y guarda un CSV por nodo. |
-| [ats_monitor.sh](./ats_monitor.sh) | Nodo ATS (via SSH) | Cada `INTERVALO` segundos registra en un CSV: percentiles de `ttms`/`stms` de manifest y segmentos, codigos de error, BW del bond, IOPS/await de disco, memoria, swap, load y retransmisiones TCP. |
+| [ats_monitor.sh](./ats_monitor.sh) | Nodo ATS (via SSH) | Cada `INTERVALO` segundos registra en un CSV: percentiles de `ttms`/`stms` de manifest (`.m3u8` HLS o `.mpd` DASH) y segmentos, codigos de error, BW del bond, IOPS/await de disco, memoria, swap, load y retransmisiones TCP. |
 | [mon_resumen.sh](./mon_resumen.sh) | Jumpbox | Dado un directorio `monitor_*`, consolida los CSV de todos los nodos y muestra el p95 promedio/maximo (y hora del pico) de manifest y segmentos por nodo. |
 
 ### Requisitos
@@ -96,11 +96,17 @@ CANAL=chvhdchi INTERVALO=30 ./ats_monitor.sh      # en el propio nodo ATS, Ctrl+
 Columnas generadas por `ats_monitor.sh`:
 
 ```
-ts,canal,m3u8_n,m3u8_ttms_p50,m3u8_ttms_p95,m3u8_ttms_p99,m3u8_stms_p95,
+ts,canal,manifest_n,manifest_ttms_p50,manifest_ttms_p95,manifest_ttms_p99,manifest_stms_p95,
 seg_n,seg_ttms_p50,seg_ttms_p95,seg_ttms_p99,seg_stms_p95,http_no200,
 bw_tx_<bond>_gbps,iops_r,iops_w,await_ms,util_max_pct,
 mem_total_mb,mem_avail_mb,mem_cached_mb,swap_used_mb,load1,tcp_retrans_s
 ```
+
+El filtro por `CANAL` es por el nombre del canal en el path de la URL, no por protocolo: si un
+canal sirve HLS y DASH, ambos quedan incluidos. La clasificacion `manifest`/`seg` es por
+extension de la URL: `manifest` = `.m3u8` (HLS) o `.mpd` (DASH); `seg` = el resto (`.ts` de HLS,
+`.m4s`/`.mp4` de DASH, etc). No hay columnas separadas por protocolo, asi que si el canal tiene
+ambos a la vez, sus metricas de manifest/segmento quedan combinadas.
 
 Cada fila es una ventana de `INTERVALO` segundos. `mon_resumen.sh` agrega la columna `nodo`
 al unir los CSV de los 11 ATS en `consolidado.csv`.

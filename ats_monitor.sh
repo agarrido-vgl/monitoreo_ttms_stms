@@ -6,6 +6,8 @@
 #   nohup env CANAL=chvhdchi ./ats_monitor.sh >/dev/null 2>&1 &
 # Variables: CANAL (vacio = todos), INTERVALO=30, LOG=/var/log/trafficserver/custom_ats_ok.log,
 #            BOND=bond1, SALIDA=/tmp/ats_monitor_<host>_<fecha>.csv, DISCOS regex de dispositivos.
+# Manifest vs segmento: se clasifica por extension de la URL, cubre HLS y DASH del mismo canal:
+#   manifest = .m3u8 (HLS) o .mpd (DASH); segmento = el resto (.ts de HLS, .m4s/.mp4 de DASH, etc).
 CANAL="${CANAL:-}"; INTERVALO="${INTERVALO:-30}"
 LOG="${LOG:-/var/log/trafficserver/custom_ats_ok.log}"
 BOND="${BOND:-bond1}"
@@ -13,7 +15,7 @@ DISCOS="${DISCOS:-^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+)$}"
 SALIDA="${SALIDA:-/tmp/ats_monitor_$(hostname -s)_$(date +%Y%m%d_%H%M).csv}"
 
 
-H="ts,canal,m3u8_n,m3u8_ttms_p50,m3u8_ttms_p95,m3u8_ttms_p99,m3u8_stms_p95,seg_n,seg_ttms_p50,seg_ttms_p95,seg_ttms_p99,seg_stms_p95,http_no200,bw_tx_${BOND}_gbps,iops_r,iops_w,await_ms,util_max_pct,mem_total_mb,mem_avail_mb,mem_cached_mb,swap_used_mb,load1,tcp_retrans_s"
+H="ts,canal,manifest_n,manifest_ttms_p50,manifest_ttms_p95,manifest_ttms_p99,manifest_stms_p95,seg_n,seg_ttms_p50,seg_ttms_p95,seg_ttms_p99,seg_stms_p95,http_no200,bw_tx_${BOND}_gbps,iops_r,iops_w,await_ms,util_max_pct,mem_total_mb,mem_avail_mb,mem_cached_mb,swap_used_mb,load1,tcp_retrans_s"
 if [ "$SALIDA" = "-" ]; then echo "$H"; else echo "$H" > "$SALIDA"; echo "Registrando en $SALIDA cada ${INTERVALO}s (canal='${CANAL:-todos}'). Ctrl+C para detener." >&2; fi
 
 disk_snap(){ awk -v re="$DISCOS" '$3 ~ re {print $3,$4,$8,$7,$10,$13}' /proc/diskstats; } # dev rd wr rd_ms wr_ms ticks
@@ -37,7 +39,7 @@ while true; do
         if(key=="url")u=v; else if(key=="ttms")tt=v; else if(key=="stms")stv=v; else if(key=="res_code")rc=v } }
       if(u=="") next
       split(u,p,"/"); if(canal!="" && p[4]!=canal) next
-      print ((u ~ /\.m3u8/)?"m":"s"), tt+0, (stv==""?"-":stv+0), rc
+      print ((u ~ /\.m3u8|\.mpd/)?"m":"s"), tt+0, (stv==""?"-":stv+0), rc
     }' > "$tmp"
   pc(){ # $1 clase $2 columna(2=ttms,3=stms) -> p50,p95,p99
     awk -v c="$1" -v col="$2" '$1==c && $col!="-" {print $col}' "$tmp" | sort -n | awk '{a[NR]=$1} END{
