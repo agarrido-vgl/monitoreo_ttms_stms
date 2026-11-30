@@ -1,0 +1,14 @@
+# Capturas generadas por mon_inde.sh / mon_remoto.sh / mon_vivo.sh
+monitor_*/
+
+# CSV y logs sueltos de ats_monitor.sh cuando se corre manualmente
+*.csv
+*.err
+*.log
+
+# Metadatos de descarga de Windows/WSL
+*:Zone.Identifier
+
+# Archivos de edicion habituales
+*~
+*.swp
