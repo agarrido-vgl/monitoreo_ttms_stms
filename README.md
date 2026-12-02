@@ -1,18 +1,19 @@
 # monitoreo_inde
 
 Herramientas en bash para monitorear la latencia (`ttms`/`stms`), IOPS, memoria y ancho de
-banda de los 11 ATS (Apache Traffic Server) de INDE, desde un jumpbox, sin instalar nada en
-los nodos.
+banda de los ATS (Apache Traffic Server) de INDE (11 nodos) y LCON (6 nodos), desde un
+jumpbox, sin instalar nada en los nodos.
 
 ## Scripts
 
 | Script | Donde corre | Para que sirve |
 |---|---|---|
-| [mon_vivo.sh](./mon_vivo.sh) | Jumpbox | Tablero en vivo: lanza la captura y redibuja una tabla cada N segundos con el estado de los 11 nodos. Es el punto de entrada mas comodo. |
-| [mon_inde.sh](./mon_inde.sh) | Jumpbox | Define los 11 hosts de INDE y llama a `mon_remoto.sh`. |
+| [mon_vivo.sh](./mon_vivo.sh) | Jumpbox | Tablero en vivo: lanza la captura y redibuja una tabla cada N segundos con el estado de los nodos del grupo elegido (`GRUPO`). Es el punto de entrada mas comodo. |
+| [mon_inde.sh](./mon_inde.sh) | Jumpbox | Arma la lista de hosts del grupo elegido (`GRUPO`, ver [nodos.sh](./nodos.sh)) y llama a `mon_remoto.sh`. |
+| [nodos.sh](./nodos.sh) | Jumpbox | Mapeo IP -> nombre de los ATS de INDE y LCON; se sourcea desde `mon_inde.sh`, `mon_vivo.sh` y `mon_resumen.sh`. |
 | [mon_remoto.sh](./mon_remoto.sh) | Jumpbox | Conecta por SSH a uno o varios ATS, ejecuta `ats_monitor.sh` remotamente (sin copiarlo al disco del nodo) y guarda un CSV por nodo. |
 | [ats_monitor.sh](./ats_monitor.sh) | Nodo ATS (via SSH) | Cada `INTERVALO` segundos registra en un CSV: percentiles de `ttms`/`stms` de manifest (`.m3u8` HLS o `.mpd` DASH) y segmentos, codigos de error, BW del bond, IOPS/await de disco, memoria, swap, load y retransmisiones TCP. |
-| [mon_resumen.sh](./mon_resumen.sh) | Jumpbox | Dado un directorio `monitor_*`, consolida los CSV de todos los nodos y muestra el p95 promedio/maximo (y hora del pico) de manifest y segmentos por nodo. |
+| [mon_resumen.sh](./mon_resumen.sh) | Jumpbox | Dado un directorio `monitor_*`, consolida los CSV de todos los nodos (INDE y/o LCON) y muestra el p95 promedio/maximo (y hora del pico) de manifest y segmentos por nodo. |
 
 ### Requisitos
 
@@ -24,10 +25,13 @@ los nodos.
 
 ## Uso rapido
 
-Tablero en vivo con todos los canales, ventana de 10 s (pide la password de `vgl` una sola vez):
+Tablero en vivo con todos los canales, ventana de 10 s (pide la password de `vgl` una sola vez).
+Por defecto monitorea el grupo INDE; selecciona el grupo con `GRUPO=inde` (default) `|lcon|todos`:
 
 ```bash
-./mon_vivo.sh
+./mon_vivo.sh                 # INDE (11 nodos)
+GRUPO=lcon ./mon_vivo.sh      # LCON (6 nodos)
+GRUPO=todos ./mon_vivo.sh     # INDE + LCON (17 nodos)
 ```
 
 Filtrando por canal y con otro intervalo:
@@ -50,8 +54,8 @@ El tablero colorea el p95 de `ttms`: verde por debajo de `ADV`, amarillo `>= ADV
 ### Solo capturar (sin tablero)
 
 ```bash
-./mon_inde.sh                                   # todos los canales, cada 30 s, hasta Ctrl+C
-CANAL=chvhdchi INTERVALO=10 DURACION=7200 ./mon_inde.sh
+./mon_inde.sh                                   # grupo INDE (default), todos los canales, cada 30 s
+GRUPO=lcon CANAL=chvhdchi INTERVALO=10 DURACION=7200 ./mon_inde.sh
 ```
 
 Esto crea un directorio `monitor_<fecha_hora>/` con un `<ip>.csv` (datos) y `<ip>.err`
@@ -80,8 +84,9 @@ CANAL=chvhdchi INTERVALO=30 ./ats_monitor.sh      # en el propio nodo ATS, Ctrl+
 | `INTERVALO` | `30` (`10` en `mon_vivo.sh`) | `ats_monitor.sh`, `mon_remoto.sh`, `mon_vivo.sh` |
 | `REFRESCO` | `$INTERVALO` | `mon_vivo.sh` (frecuencia de redibujo del tablero) |
 | `ADV` / `CRIT` | `2000` / `3000` (ms) | `mon_vivo.sh` (umbrales de color) |
+| `GRUPO` | `inde` | `nodos.sh` (`inde`\|`lcon`\|`todos`; usado por `mon_inde.sh`, `mon_vivo.sh`) |
 | `DIR` | - | `mon_vivo.sh` (solo observar una captura existente, no lanza nada) |
-| `HOSTS` | 11 IPs de INDE | `mon_remoto.sh` |
+| `HOSTS` | IPs del `GRUPO` elegido | `mon_remoto.sh` (armado por `mon_inde.sh` desde `nodos.sh`) |
 | `DURACION` | vacio (sin limite) | `mon_remoto.sh`, `mon_inde.sh` |
 | `USUARIO` | `vgl` | `mon_remoto.sh` |
 | `OUT` | `./monitor_<fecha_hora>` | `mon_remoto.sh` |
@@ -109,16 +114,48 @@ extension de la URL: `manifest` = `.m3u8` (HLS) o `.mpd` (DASH); `seg` = el rest
 ambos a la vez, sus metricas de manifest/segmento quedan combinadas.
 
 Cada fila es una ventana de `INTERVALO` segundos. `mon_resumen.sh` agrega la columna `nodo`
-al unir los CSV de los 11 ATS en `consolidado.csv`.
+al unir los CSV de los ATS capturados (INDE y/o LCON) en `consolidado.csv`.
 
 ## Mapeo de nodos
 
+Definido en [nodos.sh](./nodos.sh):
+
 ```
-10.68.213.2  -> inde-1     10.68.213.13 -> inde-5     10.68.213.20 -> inde-9
-10.68.213.10 -> inde-2     10.68.213.4  -> inde-6      10.68.213.21 -> inde-10
-10.68.213.11 -> inde-3     10.68.213.18 -> inde-7      10.68.213.22 -> inde-11
-10.68.213.3  -> inde-4     10.68.213.19 -> inde-8
+INDE                                                   LCON
+10.68.213.2   -> inde-1     10.68.213.20 -> inde-9     10.68.213.178 -> lcon-1
+10.68.213.10  -> inde-2     10.68.213.21 -> inde-10    10.68.213.179 -> lcon-2
+10.68.213.11  -> inde-3     10.68.213.22 -> inde-11    10.68.213.180 -> lcon-3
+10.68.213.3   -> inde-4                                10.68.213.181 -> lcon-4
+10.68.213.13  -> inde-5                                10.68.213.182 -> lcon-5
+10.68.213.4   -> inde-6                                10.68.213.183 -> lcon-6
+10.68.213.18  -> inde-7
+10.68.213.19  -> inde-8
 ```
+
+### Capacidad teorica de los ATS (referencia)
+
+| hostname | interfaces | capacidad_gbps |
+|---|---|---|
+| ats-edge-inde-1 | 4 up | 20 |
+| ats-edge-inde-2 | 4 up | 20 |
+| ats-edge-inde-3 | 4 up | 20 |
+| ats-edge-inde-4 | 4 up | 20 |
+| ats-edge-inde-5 | 4 up | 20 |
+| ats-edge-inde-6 | 4 up | 20 |
+| ats-edge-inde-7 | 8 up | 30 |
+| ats-edge-inde-8 | 8 up | 60 |
+| ats-edge-inde-9 | 8 up | 60 |
+| ats-edge-inde-10 | 8 up | 60 |
+| ats-edge-inde-11 | 8 up | 60 |
+| ats-edge-lcon-1 | 6 up | 30 |
+| ats-edge-lcon-2 | 6 up | 30 |
+| ats-edge-lcon-3 | 8 up | 60 |
+| ats-edge-lcon-4 | 8 up | 30 |
+| ats-edge-lcon-5 | 8 up | 30 |
+| ats-edge-lcon-6 | 8 up | 30 |
+
+Esta tabla es solo referencia para comparar contra la columna `BW` (`bw_tx_<bond>_gbps`) del
+tablero/CSV; los scripts no la usan para calcular porcentajes de uso.
 
 ## Notas
 
